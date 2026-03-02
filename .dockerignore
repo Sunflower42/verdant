@@ -1,0 +1,4 @@
+node_modules/
+verdant.db
+.git/
+.env
