@@ -13,6 +13,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // Rate limiting
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20, message: { error: 'Too many attempts, try again later' } });
+const identifyLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { error: 'Too many identification attempts, try again later' } });
 
 // ===== AUTH ROUTES =====
 
@@ -661,6 +662,89 @@ app.post('/api/v1/migrate', auth.authMiddleware, (req, res) => {
   } catch (e) {
     console.error('Migration error:', e);
     res.status(500).json({ error: 'Migration failed: ' + e.message });
+  }
+});
+
+// ===== PLANT IDENTIFICATION =====
+
+app.post('/api/v1/identify-plant', auth.authMiddleware, identifyLimiter, async (req, res) => {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    return res.status(503).json({ error: 'Plant identification is not configured' });
+  }
+  const { image, mimeType } = req.body;
+  if (!image || !mimeType) {
+    return res.status(400).json({ error: 'Image and mimeType are required' });
+  }
+  const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+  if (!validTypes.includes(mimeType)) {
+    return res.status(400).json({ error: 'Unsupported image type. Use JPEG, PNG, GIF, or WebP.' });
+  }
+
+  try {
+    const payload = JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1024,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: mimeType, data: image } },
+          { type: 'text', text: `You are a plant identification expert. Analyze this image and identify the plant.
+
+If this is NOT a photo of a plant, respond with exactly: {"isPlant": false}
+
+If it IS a plant, respond with ONLY valid JSON (no markdown, no extra text):
+{
+  "isPlant": true,
+  "commonName": "Common name of the plant",
+  "scientificName": "Scientific binomial name",
+  "alternativeNames": ["other common names"],
+  "confidence": "high" | "medium" | "low",
+  "reasoning": "Brief 1-2 sentence explanation of identifying features",
+  "careQuickTip": "One quick care tip for this plant"
+}` }
+        ]
+      }]
+    });
+
+    const result = await new Promise((resolve, reject) => {
+      const https = require('https');
+      const req = https.request({
+        hostname: 'api.anthropic.com',
+        path: '/v1/messages',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01'
+        }
+      }, (resp) => {
+        let data = '';
+        resp.on('data', chunk => data += chunk);
+        resp.on('end', () => {
+          if (resp.statusCode !== 200) {
+            reject(new Error(`Claude API returned ${resp.statusCode}: ${data}`));
+          } else {
+            resolve(JSON.parse(data));
+          }
+        });
+      });
+      req.on('error', reject);
+      req.write(payload);
+      req.end();
+    });
+
+    const text = result.content?.[0]?.text || '';
+    // Extract JSON from response (handle possible markdown wrapping)
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return res.status(422).json({ error: 'Could not parse identification result' });
+    }
+    const identification = JSON.parse(jsonMatch[0]);
+    res.json({ identification });
+  } catch (e) {
+    console.error('Plant identification error:', e);
+    res.status(500).json({ error: 'Failed to identify plant. Please try again.' });
   }
 });
 

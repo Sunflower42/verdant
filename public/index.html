@@ -488,6 +488,37 @@ main{flex:1;padding:20px 16px 100px;max-width:800px;margin:0 auto;width:100%}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important}
 }
+
+/* Plant ID */
+.plant-id-card{background:linear-gradient(135deg,var(--green-50),#f0f7f0);border:2px dashed var(--green-300);border-radius:var(--radius-lg);padding:16px;margin-bottom:16px;text-align:center;cursor:pointer;transition:all 0.2s}
+.plant-id-card:hover{border-color:var(--green-500);background:linear-gradient(135deg,#e8f5e8,#ddf0dd)}
+.plant-id-card:active{transform:scale(0.98)}
+.plant-id-icon{font-size:1.8rem;margin-bottom:6px}
+.plant-id-title{font-family:var(--font-heading);font-weight:600;font-size:0.95rem;color:var(--green-800)}
+.plant-id-subtitle{font-size:0.75rem;color:var(--text-muted);margin-top:2px}
+.plant-id-loading{display:flex;flex-direction:column;align-items:center;gap:12px;padding:32px 16px}
+.plant-id-spinner{width:40px;height:40px;border:3px solid var(--green-100);border-top-color:var(--green-600);border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.plant-id-result{padding:4px 0}
+.plant-id-result-header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.plant-id-result-info h3{font-family:var(--font-heading);font-size:1.1rem;font-weight:600;color:var(--green-900);margin:0}
+.plant-id-result-info p{font-size:0.8rem;font-style:italic;color:var(--text-muted);margin:2px 0 0}
+.confidence-badge{display:inline-block;font-size:0.65rem;font-weight:600;padding:2px 8px;border-radius:99px;text-transform:uppercase;letter-spacing:0.5px}
+.confidence-high{background:#d4edda;color:#155724}
+.confidence-medium{background:#fff3cd;color:#856404}
+.confidence-low{background:#f8d7da;color:#721c24}
+.plant-id-reasoning{font-size:0.8rem;color:var(--text-secondary);margin-bottom:12px;line-height:1.5}
+.plant-id-tip{font-size:0.78rem;color:var(--green-700);background:var(--green-50);border-radius:var(--radius-md);padding:10px 12px;margin-bottom:16px}
+.plant-id-matches h4{font-size:0.85rem;font-weight:600;color:var(--green-800);margin:0 0 8px}
+.plant-id-match-item{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--bg-secondary);border-radius:var(--radius-md);margin-bottom:6px;cursor:pointer;transition:background 0.15s}
+.plant-id-match-item:hover{background:var(--green-50)}
+.plant-id-match-item .match-emoji{font-size:1.4rem;width:32px;text-align:center;flex-shrink:0}
+.plant-id-match-item .match-info{flex:1;min-width:0}
+.plant-id-match-item .match-name{font-size:0.85rem;font-weight:600;color:var(--green-900)}
+.plant-id-match-item .match-sci{font-size:0.7rem;color:var(--text-muted);font-style:italic}
+.plant-id-match-item .match-score{font-size:0.6rem;font-weight:600;color:var(--sage);flex-shrink:0}
+.plant-id-no-match{text-align:center;padding:12px;font-size:0.82rem;color:var(--text-secondary)}
+.plant-id-actions{display:flex;gap:8px;justify-content:flex-end;padding-top:12px}
 </style>
 </head>
 <body>
@@ -655,6 +686,9 @@ main{flex:1;padding:20px 16px 100px;max-width:800px;margin:0 auto;width:100%}
       <div class="modal-body" id="modal-body"></div>
     </div>
   </div>
+
+  <!-- Hidden file input for plant ID -->
+  <input type="file" id="plant-id-input" accept="image/*" capture="environment" style="display:none" onchange="handlePlantIdFile(this)">
 
   <!-- PLANT DETAIL DRAWER -->
   <div class="drawer-overlay" id="drawer-overlay" onclick="closeDrawer()"></div>
@@ -1042,7 +1076,7 @@ function addPlant(libraryId, nickname, location, homeId, caregiverId) {
     homeId: homeId || getDefaultHome().id, caregiverId: caregiverId || null
   };
   state.plants.push(plant);
-  saveState();
+  saveState({ entityType: 'plant', action: 'create', tempId: plant.id, data: plant });
   renderAll();
   showToast(`${lib.emoji} ${plant.nickname} added to your garden!`);
   setTimeout(() => checkAchievements(), 600);
@@ -1055,7 +1089,7 @@ function removePlant(id) {
   if (!confirm(`Remove ${p.nickname} from your garden?`)) return;
   state.plants = state.plants.filter(x => x.id !== id);
   state.events = state.events.filter(x => x.plantId !== id);
-  saveState();
+  saveState({ entityType: 'plant', entityId: id, action: 'delete' });
   closeDrawer();
   renderAll();
   showToast(`${lib?.emoji||''} ${p.nickname} removed`);
@@ -1068,9 +1102,13 @@ function markDone(plantId, type) {
   const now = new Date().toISOString();
   if (type === 'water') plant.lastWatered = now;
   else plant.lastFertilized = now;
-  state.events.push({ id: uuid(), plantId, type, date: now });
+  const eventId = uuid();
+  state.events.push({ id: eventId, plantId, type, date: now });
   delete state.notifiedTasks[plantId + '-' + type];
-  saveState();
+  saveState([
+    { entityType: 'plant', entityId: plantId, action: 'update', data: type === 'water' ? { lastWatered: now } : { lastFertilized: now } },
+    { entityType: 'event', action: 'create', tempId: eventId, data: { plantId, type, date: now } }
+  ]);
 
   const freq = type === 'water' ? lib.waterFrequencyDays : lib.fertilizerFrequencyDays;
   const typeLabel = type === 'water' ? 'watered' : 'fertilized';
@@ -2156,18 +2194,22 @@ function saveHome() {
   const city = document.getElementById('home-city')?.value || '';
   const derived = deriveLocationSettings(country, region, city);
 
+  let homeMutation;
   if (editingHomeId) {
     const home = getHome(editingHomeId);
     if (home) {
       home.name = name; home.country = country; home.region = region; home.city = city;
       home.hemisphere = derived.hemisphere; home.latBand = derived.latBand; home.altitude = derived.altitude;
     }
+    homeMutation = { entityType: 'home', entityId: editingHomeId, action: 'update', data: { name, country, region, city, hemisphere: derived.hemisphere, latBand: derived.latBand, altitude: derived.altitude } };
   } else {
     const isFirst = state.homes.length === 0;
-    state.homes.push({
+    const newHome = {
       id: uuid(), name, country, region, city, isDefault: isFirst,
       hemisphere: derived.hemisphere, latBand: derived.latBand, altitude: derived.altitude
-    });
+    };
+    state.homes.push(newHome);
+    homeMutation = { entityType: 'home', action: 'create', tempId: newHome.id, data: newHome };
   }
   // Sync default home's location to state.settings for backward compat
   const defHome = getDefaultHome();
@@ -2176,7 +2218,7 @@ function saveHome() {
     state.settings.city = defHome.city; state.settings.hemisphere = defHome.hemisphere;
     state.settings.latBand = defHome.latBand; state.settings.altitude = defHome.altitude;
   }
-  saveState();
+  saveState(homeMutation);
   closeHomeModal();
   renderSettings();
   renderAll();
@@ -2189,9 +2231,11 @@ function deleteHome(homeId) {
   if (!home) return;
   if (!confirm(`Delete "${home.name}"? Plants in this home will be moved to the default home.`)) return;
   const defHome = getDefaultHome();
-  state.plants.forEach(p => { if (p.homeId === homeId) p.homeId = defHome.id; });
+  const mutations = [];
+  state.plants.forEach(p => { if (p.homeId === homeId) { p.homeId = defHome.id; mutations.push({ entityType: 'plant', entityId: p.id, action: 'update', data: { homeId: defHome.id } }); } });
   state.homes = state.homes.filter(h => h.id !== homeId);
-  saveState();
+  mutations.push({ entityType: 'home', entityId: homeId, action: 'delete' });
+  saveState(mutations);
   renderSettings();
   renderAll();
   showToast(`"${home.name}" deleted. Plants moved to ${defHome.name}.`);
@@ -2247,13 +2291,17 @@ function saveCaregiver() {
   const name = (document.getElementById('caregiver-name')?.value || '').trim();
   if (!name) { showToast('Please enter a name.'); return; }
 
+  let cgMutation;
   if (editingCaregiverId) {
     const cg = getCaregiver(editingCaregiverId);
     if (cg) { cg.name = name; cg.emoji = selectedCaregiverEmoji; }
+    cgMutation = { entityType: 'caregiver', entityId: editingCaregiverId, action: 'update', data: { name, emoji: selectedCaregiverEmoji } };
   } else {
-    state.caregivers.push({ id: uuid(), name, emoji: selectedCaregiverEmoji });
+    const newCg = { id: uuid(), name, emoji: selectedCaregiverEmoji };
+    state.caregivers.push(newCg);
+    cgMutation = { entityType: 'caregiver', action: 'create', tempId: newCg.id, data: newCg };
   }
-  saveState();
+  saveState(cgMutation);
   closeCaregiverModal();
   renderSettings();
   renderAll();
@@ -2264,9 +2312,11 @@ function deleteCaregiver(caregiverId) {
   const cg = getCaregiver(caregiverId);
   if (!cg) return;
   if (!confirm(`Remove "${cg.name}"? Plants assigned to them will become unassigned.`)) return;
-  state.plants.forEach(p => { if (p.caregiverId === caregiverId) p.caregiverId = null; });
+  const mutations = [];
+  state.plants.forEach(p => { if (p.caregiverId === caregiverId) { p.caregiverId = null; mutations.push({ entityType: 'plant', entityId: p.id, action: 'update', data: { caregiverId: null } }); } });
   state.caregivers = state.caregivers.filter(c => c.id !== caregiverId);
-  saveState();
+  mutations.push({ entityType: 'caregiver', entityId: caregiverId, action: 'delete' });
+  saveState(mutations);
   renderSettings();
   renderAll();
   showToast(`${cg.emoji} ${cg.name} removed.`);
@@ -2324,6 +2374,11 @@ function renderAddStep() {
     const count = selectedLibraryIds.size;
     const nextLabel = count === 0 ? 'Next' : count === 1 ? 'Next (1 plant)' : `Next (${count} plants)`;
     body.innerHTML = `
+      <div class="plant-id-card" onclick="document.getElementById('plant-id-input').click()">
+        <div class="plant-id-icon">📸</div>
+        <div class="plant-id-title">Identify a Plant</div>
+        <div class="plant-id-subtitle">Take a photo or upload an image</div>
+      </div>
       <div class="library-search">
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
@@ -2505,6 +2560,7 @@ function confirmAddPlant() {
   const caregiverId = document.getElementById('add-caregiver')?.value || null;
   const selectedIds = [...selectedLibraryIds];
   const isBatch = selectedIds.length > 1;
+  const batchMutations = [];
 
   for (let i = 0; i < selectedIds.length; i++) {
     const libId = selectedIds[i];
@@ -2513,18 +2569,20 @@ function confirmAddPlant() {
     if (isBatch) {
       const lib = getLibraryPlant(libId);
       if (!lib) continue;
-      state.plants.push({
+      const plant = {
         id: uuid(), libraryId: libId, nickname: nickname || lib.commonName,
         location: location || '', addedDate: new Date().toISOString(),
         lastWatered: new Date().toISOString(), lastFertilized: new Date().toISOString(),
         homeId: homeId || getDefaultHome().id, caregiverId: (caregiverId === '' ? null : caregiverId) || null
-      });
+      };
+      state.plants.push(plant);
+      batchMutations.push({ entityType: 'plant', action: 'create', tempId: plant.id, data: plant });
     } else {
       addPlant(libId, nickname, location, homeId, caregiverId === '' ? null : caregiverId);
     }
   }
   if (isBatch) {
-    saveState();
+    saveState(batchMutations);
     renderAll();
     showToast(`\u{1F331} ${selectedIds.length} plants added to your garden!`);
     setTimeout(() => checkAchievements(), 600);
@@ -2538,6 +2596,181 @@ function removeFromBatch(libId) {
     addStep = 1;
   }
   renderAddStep();
+}
+
+// ===== PLANT IDENTIFICATION =====
+
+function handlePlantIdFile(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  input.value = ''; // reset so same file can be re-selected
+
+  if (!file.type.startsWith('image/')) {
+    showToast('Please select an image file');
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    showPlantIdError('Image is too large. Please use a photo under 5MB.');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    const base64 = reader.result.split(',')[1];
+    const mimeType = file.type;
+    identifyPlant(base64, mimeType);
+  };
+  reader.readAsDataURL(file);
+}
+
+function identifyPlant(base64Image, mimeType) {
+  const body = document.getElementById('modal-body');
+  const title = document.getElementById('modal-title');
+  title.textContent = 'Identifying Plant...';
+  body.innerHTML = `
+    <div class="plant-id-loading">
+      <div class="plant-id-spinner"></div>
+      <div style="font-size:0.9rem;color:var(--green-700);font-weight:500">Analyzing your photo...</div>
+      <div style="font-size:0.75rem;color:var(--text-muted)">This may take a few seconds</div>
+    </div>`;
+
+  apiFetch('/api/v1/identify-plant', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ image: base64Image, mimeType })
+  })
+  .then(r => {
+    if (!r.ok) return r.json().then(d => { throw new Error(d.error || 'Identification failed'); });
+    return r.json();
+  })
+  .then(data => {
+    const id = data.identification;
+    if (!id.isPlant) {
+      showPlantIdError("That doesn't appear to be a plant. Try a clearer photo of a plant.");
+      return;
+    }
+    showPlantIdResult(id);
+  })
+  .catch(err => {
+    console.error('Plant ID error:', err);
+    showPlantIdError(err.message || 'Failed to identify plant. Please try again.');
+  });
+}
+
+function showPlantIdError(message) {
+  const body = document.getElementById('modal-body');
+  const title = document.getElementById('modal-title');
+  title.textContent = 'Identification Failed';
+  body.innerHTML = `
+    <div style="text-align:center;padding:24px 0">
+      <div style="font-size:2rem;margin-bottom:12px">🤔</div>
+      <div style="font-size:0.9rem;color:var(--text-secondary);margin-bottom:20px;line-height:1.5">${message}</div>
+      <div class="plant-id-actions" style="justify-content:center">
+        <button class="btn btn-secondary" onclick="addStep=1;renderAddStep()">Browse Library</button>
+        <button class="btn btn-primary" onclick="document.getElementById('plant-id-input').click()">Try Again</button>
+      </div>
+    </div>`;
+}
+
+function showPlantIdResult(identification) {
+  const body = document.getElementById('modal-body');
+  const title = document.getElementById('modal-title');
+  title.textContent = 'Plant Identified!';
+
+  const matches = findLibraryMatches(identification);
+  const confClass = 'confidence-' + (identification.confidence || 'medium');
+
+  let matchesHtml = '';
+  if (matches.length > 0) {
+    matchesHtml = `
+      <div class="plant-id-matches">
+        <h4>Library Matches</h4>
+        ${matches.slice(0, 3).map(m => `
+          <div class="plant-id-match-item" onclick="selectPlantIdMatch('${m.plant.id}')">
+            <div class="match-emoji">${m.plant.emoji}</div>
+            <div class="match-info">
+              <div class="match-name">${m.plant.commonName}</div>
+              <div class="match-sci">${m.plant.scientificName}</div>
+            </div>
+            <div class="match-score">${m.score >= 3 ? 'Exact' : m.score >= 2 ? 'Close' : 'Possible'}</div>
+          </div>
+        `).join('')}
+      </div>`;
+  } else {
+    matchesHtml = `
+      <div class="plant-id-no-match">
+        No exact match in our library. You can search for it below.
+      </div>`;
+  }
+
+  body.innerHTML = `
+    <div class="plant-id-result">
+      <div class="plant-id-result-header">
+        <div style="font-size:2.5rem;width:64px;height:64px;display:flex;align-items:center;justify-content:center;background:var(--green-50);border-radius:var(--radius-lg)">🌿</div>
+        <div class="plant-id-result-info">
+          <h3>${identification.commonName}</h3>
+          <p>${identification.scientificName}</p>
+          <span class="confidence-badge ${confClass}" style="margin-top:4px">${identification.confidence} confidence</span>
+        </div>
+      </div>
+      <div class="plant-id-reasoning">${identification.reasoning || ''}</div>
+      ${identification.careQuickTip ? `<div class="plant-id-tip">💡 ${identification.careQuickTip}</div>` : ''}
+      ${matchesHtml}
+      <div class="plant-id-actions">
+        <button class="btn btn-secondary" onclick="document.getElementById('plant-id-input').click()">Try Another</button>
+        <button class="btn btn-secondary" onclick="searchLibraryFor('${(identification.commonName || '').replace(/'/g, "\\'")}')">Browse Library</button>
+      </div>
+    </div>`;
+}
+
+function findLibraryMatches(identification) {
+  const sciName = (identification.scientificName || '').toLowerCase();
+  const commonName = (identification.commonName || '').toLowerCase();
+  const altNames = (identification.alternativeNames || []).map(n => n.toLowerCase());
+
+  const scored = PLANT_LIBRARY.map(plant => {
+    let score = 0;
+    const pSci = plant.scientificName.toLowerCase();
+    const pCommon = plant.commonName.toLowerCase();
+
+    // Scientific name match (highest priority)
+    if (pSci === sciName) score += 4;
+    else if (pSci.includes(sciName.split(' ')[0]) && sciName.split(' ')[0].length > 3) score += 2;
+
+    // Common name match
+    if (pCommon === commonName) score += 3;
+    else if (pCommon.includes(commonName) || commonName.includes(pCommon)) score += 1.5;
+
+    // Alternative names match
+    for (const alt of altNames) {
+      if (pCommon === alt) { score += 2; break; }
+      if (pCommon.includes(alt) || alt.includes(pCommon)) { score += 1; break; }
+    }
+
+    return { plant, score };
+  }).filter(m => m.score > 0).sort((a, b) => b.score - a.score);
+
+  return scored;
+}
+
+function selectPlantIdMatch(libraryId) {
+  selectedLibraryIds = new Set([libraryId]);
+  addStep = 2;
+  renderAddStep();
+}
+
+function searchLibraryFor(name) {
+  addStep = 1;
+  selectedLibraryIds = new Set();
+  renderAddStep();
+  setTimeout(() => {
+    const searchEl = document.getElementById('lib-search');
+    if (searchEl) {
+      searchEl.value = name;
+      filterLibrary();
+      searchEl.focus();
+    }
+  }, 50);
 }
 
 // ===== PLANT DETAIL DRAWER =====
@@ -2659,7 +2892,7 @@ function reassignPlantHome(plantId, homeId) {
   const plant = state.plants.find(p => p.id === plantId);
   if (!plant) return;
   plant.homeId = homeId;
-  saveState();
+  saveState({ entityType: 'plant', entityId: plantId, action: 'update', data: { homeId } });
   const home = getHome(homeId);
   showToast(`\u{1F3E0} Moved to ${home?.name || 'home'}`);
   openDrawer(plantId);
@@ -2670,7 +2903,7 @@ function reassignPlantCaregiver(plantId, caregiverId) {
   const plant = state.plants.find(p => p.id === plantId);
   if (!plant) return;
   plant.caregiverId = caregiverId || null;
-  saveState();
+  saveState({ entityType: 'plant', entityId: plantId, action: 'update', data: { caregiverId: caregiverId || null } });
   if (caregiverId) {
     const cg = getCaregiver(caregiverId);
     showToast(`${cg?.emoji || ''} Assigned to ${cg?.name || 'caregiver'}`);
@@ -2746,16 +2979,22 @@ function notifMarkDone(plantId, type) {
 
 function notifMarkAllDone() {
   const tasks = getAllTasks().filter(t => t.status === 'overdue' || t.status === 'today');
+  const mutations = [];
   for (const t of tasks) {
     const plant = state.plants.find(p => p.id === t.plantId);
     if (!plant) continue;
     const now = new Date().toISOString();
     if (t.type === 'water') plant.lastWatered = now;
     else plant.lastFertilized = now;
-    state.events.push({ id: uuid(), plantId: t.plantId, type: t.type, date: now });
+    const eventId = uuid();
+    state.events.push({ id: eventId, plantId: t.plantId, type: t.type, date: now });
     delete state.notifiedTasks[t.plantId + '-' + t.type];
+    mutations.push(
+      { entityType: 'plant', entityId: t.plantId, action: 'update', data: t.type === 'water' ? { lastWatered: now } : { lastFertilized: now } },
+      { entityType: 'event', action: 'create', tempId: eventId, data: { plantId: t.plantId, type: t.type, date: now } }
+    );
   }
-  saveState();
+  saveState(mutations);
   renderAll();
   renderNotifDropdown();
   checkAchievements();
@@ -3424,11 +3663,18 @@ async function backgroundSync() {
       if (res.ok) {
         // Remap any temp IDs
         for (const a of (data.accepted || [])) {
-          if (a.tempId && a.serverId) {
-            const p = state.plants.find(p => p.id === a.tempId);
-            if (p) p.id = a.serverId;
-            const e = state.events.find(e => e.id === a.tempId);
-            if (e) e.id = a.serverId;
+          if (a.tempId && a.serverId && a.tempId !== a.serverId) {
+            for (const p of state.plants) { if (p.id === a.tempId) p.id = a.serverId; }
+            for (const e of state.events) {
+              if (e.id === a.tempId) e.id = a.serverId;
+              if (e.plantId === a.tempId) e.plantId = a.serverId;
+            }
+            for (const h of state.homes) { if (h.id === a.tempId) h.id = a.serverId; }
+            for (const c of state.caregivers) { if (c.id === a.tempId) c.id = a.serverId; }
+            for (const p of state.plants) {
+              if (p.homeId === a.tempId) p.homeId = a.serverId;
+              if (p.caregiverId === a.tempId) p.caregiverId = a.serverId;
+            }
           }
         }
         syncMeta.pendingMutations = [];
@@ -3554,10 +3800,28 @@ async function flushMutationQueue() {
     });
     const data = await res.json();
     if (res.ok) {
+      // Remap temp IDs to server-assigned IDs
+      for (const a of (data.accepted || [])) {
+        if (a.tempId && a.serverId && a.tempId !== a.serverId) {
+          for (const p of state.plants) { if (p.id === a.tempId) p.id = a.serverId; }
+          for (const e of state.events) {
+            if (e.id === a.tempId) e.id = a.serverId;
+            if (e.plantId === a.tempId) e.plantId = a.serverId;
+          }
+          for (const h of state.homes) { if (h.id === a.tempId) h.id = a.serverId; }
+          for (const c of state.caregivers) { if (c.id === a.tempId) c.id = a.serverId; }
+          // Update plant references to remapped homes/caregivers
+          for (const p of state.plants) {
+            if (p.homeId === a.tempId) p.homeId = a.serverId;
+            if (p.caregiverId === a.tempId) p.caregiverId = a.serverId;
+          }
+        }
+      }
       syncMeta.pendingMutations = [];
       syncMeta.lastSeq = data.currentSeq || syncMeta.lastSeq;
       syncMeta.syncStatus = 'online';
       saveSyncMeta();
+      saveState();
       updateSyncIndicator();
     }
   } catch(e) {
@@ -3587,11 +3851,14 @@ function updateSyncIndicator() {
   }
 }
 
-// Wrap saveState to enqueue mutations
+// Wrap saveState to enqueue mutations (accepts single mutation or array)
 const _originalSaveState = saveState;
-saveState = function(mutation) {
+saveState = function(mutations) {
   _originalSaveState();
-  if (mutation) enqueueMutation(mutation);
+  if (mutations) {
+    const arr = Array.isArray(mutations) ? mutations : [mutations];
+    arr.forEach(m => enqueueMutation(m));
+  }
 };
 
 // Settings: render household section
